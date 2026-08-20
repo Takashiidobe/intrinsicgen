@@ -29,6 +29,22 @@ pub struct Intrinsic {
     pub kind: Option<String>,
     pub supported: Vec<CompilerSupport>,
     pub preparation: Vec<Preparation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub riscv_metadata: Option<RiscvMetadata>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiscvMetadata {
+    pub operation: Option<String>,
+    pub sew: Option<u32>,
+    pub lmul: Option<String>,
+    pub nf: Option<u32>,
+    pub memory_type: Option<String>,
+    pub extra_attributes: Option<serde_json::Value>,
+    pub is_overloaded: bool,
+    pub overloaded_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -152,6 +168,8 @@ impl From<XmlIntrinsic> for Intrinsic {
             kind: xml.kind.map(|value| value.trim().to_owned()),
             supported,
             preparation: Vec::new(),
+            architecture: Some("x86".to_owned()),
+            riscv_metadata: None,
         }
     }
 }
@@ -332,7 +350,106 @@ impl fmt::Display for Intrinsic {
             }
         }
 
+        if let Some(architecture) = &self.architecture {
+            writeln!(f, "    architecture {architecture}")?;
+        }
+
+        if let Some(meta) = &self.riscv_metadata {
+            writeln!(f, "    metadata {{")?;
+            if let Some(op) = &meta.operation {
+                writeln!(f, "        operation {op}")?;
+            }
+            if let Some(sew) = meta.sew {
+                writeln!(f, "        sew       {sew}")?;
+            }
+            if let Some(lmul) = &meta.lmul {
+                writeln!(f, "        lmul      {lmul}")?;
+            }
+            if let Some(nf) = meta.nf {
+                writeln!(f, "        nf        {nf}")?;
+            }
+            if let Some(mem_type) = &meta.memory_type {
+                writeln!(f, "        mem_type  {mem_type}")?;
+            }
+            if meta.is_overloaded {
+                writeln!(f, "        overloaded true")?;
+            }
+            if let Some(overloaded_name) = &meta.overloaded_name {
+                writeln!(f, "        overloaded_name {overloaded_name}")?;
+            }
+            writeln!(f, "    }}")?;
+        }
+
         writeln!(f, "}}")
+    }
+}
+
+impl Intrinsic {
+    pub fn c_declaration(&self) -> String {
+        let return_type = self.return_type.c_type.as_deref().unwrap_or("void").trim();
+        if self.parameters.is_empty() {
+            format!("{return_type} {}(void);", self.name)
+        } else {
+            let params = self
+                .parameters
+                .iter()
+                .map(|p| {
+                    let ty = p.c_type.as_deref().unwrap_or("void").trim();
+                    let name = &p.name;
+                    if ty.ends_with('*') {
+                        format!("{ty}{name}")
+                    } else {
+                        format!("{ty} {name}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{return_type} {}({params});", self.name)
+        }
+    }
+
+    pub fn c_prototype(&self) -> String {
+        self.c_declaration()
+    }
+}
+
+impl IrDatabase {
+    pub fn generate_c_header(&self, header_filter: Option<&str>) -> String {
+        let mut out = String::new();
+        let guard_name = match header_filter {
+            Some(name) => {
+                let sanitized = name
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_uppercase()
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect::<String>();
+                format!("__{sanitized}_")
+            }
+            None => format!("__INTRINSICGEN_{}_H", self.target.to_uppercase()),
+        };
+
+        out.push_str(&format!("#ifndef {guard_name}\n#define {guard_name}\n\n"));
+        out.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
+        out.push_str("#include <stdint.h>\n#include <stddef.h>\n\n");
+
+        for intrinsic in &self.intrinsics {
+            if let Some(filter) = header_filter {
+                if !intrinsic.headers.iter().any(|h| h == filter) {
+                    continue;
+                }
+            }
+            out.push_str(&intrinsic.c_declaration());
+            out.push('\n');
+        }
+
+        out.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n");
+        out.push_str(&format!("#endif /* {guard_name} */\n"));
+        out
     }
 }
 
@@ -512,5 +629,89 @@ mod tests {
         assert!(output.contains("iform    = ymm, ymm, ymm, imm8"));
         assert!(output.contains("semantics ="));
         assert!(output.contains("dst := MPSADBW(a, b, imm8)"));
+    }
+
+    #[test]
+    fn formats_the_riscv_vadd_intrinsic() {
+        let intrinsic = Intrinsic {
+            name: "__riscv_vadd_vv_i32m1".to_owned(),
+            return_type: TypeRef {
+                c_type: Some("vint32m1_t".to_owned()),
+                element_type: None,
+                variable: None,
+                memory_width: None,
+            },
+            parameters: vec![
+                Parameter {
+                    name: "vs2".to_owned(),
+                    c_type: Some("vint32m1_t".to_owned()),
+                    element_type: None,
+                    memory_width: None,
+                    immediate: None,
+                },
+                Parameter {
+                    name: "vs1".to_owned(),
+                    c_type: Some("vint32m1_t".to_owned()),
+                    element_type: None,
+                    memory_width: None,
+                    immediate: None,
+                },
+                Parameter {
+                    name: "vl".to_owned(),
+                    c_type: Some("size_t".to_owned()),
+                    element_type: None,
+                    memory_width: None,
+                    immediate: None,
+                },
+            ],
+            features: vec!["zve32x".to_owned()],
+            headers: vec!["riscv_vector.h".to_owned()],
+            categories: vec!["Vector Integer Arithmetic Intrinsics".to_owned()],
+            description: None,
+            semantics: None,
+            instructions: vec![Instruction {
+                mnemonic: "vadd".to_owned(),
+                iform: None,
+                xed: None,
+            }],
+            technology: Some("rvv".to_owned()),
+            is_sequence: false,
+            vex_eq: false,
+            kind: None,
+            supported: Vec::new(),
+            preparation: Vec::new(),
+            architecture: Some("riscv".to_owned()),
+            riscv_metadata: Some(RiscvMetadata {
+                operation: Some("vadd".to_owned()),
+                sew: Some(32),
+                lmul: Some("m1".to_owned()),
+                nf: Some(1),
+                memory_type: Some("no_mem".to_owned()),
+                extra_attributes: None,
+                is_overloaded: false,
+                overloaded_name: Some("__riscv_vadd".to_owned()),
+            }),
+        };
+
+        let output = intrinsic.to_string();
+        assert!(output.contains("intrinsic __riscv_vadd_vv_i32m1 {"));
+        assert!(output.contains("return      vint32m1_t"));
+        assert!(output.contains("vs2 : vint32m1_t"));
+        assert!(output.contains("vs1 : vint32m1_t"));
+        assert!(output.contains("vl : size_t"));
+        assert!(output.contains("feature     zve32x"));
+        assert!(output.contains("header      riscv_vector.h"));
+        assert!(output.contains("technology  rvv"));
+        assert!(output.contains("architecture riscv"));
+        assert!(output.contains("metadata {"));
+        assert!(output.contains("operation vadd"));
+        assert!(output.contains("sew       32"));
+        assert!(output.contains("lmul      m1"));
+        assert!(output.contains("overloaded_name __riscv_vadd"));
+
+        assert_eq!(
+            intrinsic.c_declaration(),
+            "vint32m1_t __riscv_vadd_vv_i32m1(vint32m1_t vs2, vint32m1_t vs1, size_t vl);"
+        );
     }
 }

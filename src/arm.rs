@@ -133,6 +133,8 @@ impl From<ArmIntrinsic> for Intrinsic {
             kind: None,
             supported: Vec::new(),
             preparation,
+            architecture: Some("arm".to_owned()),
+            riscv_metadata: None,
         }
     }
 }
