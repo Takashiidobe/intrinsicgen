@@ -18,7 +18,12 @@ pub struct RiscvIntrinsic {
     pub header: Option<String>,
     #[serde(default)]
     pub headers: Vec<String>,
-    #[serde(default, alias = "required_ext", alias = "extensions", alias = "features")]
+    #[serde(
+        default,
+        alias = "required_ext",
+        alias = "extensions",
+        alias = "features"
+    )]
     pub required_extensions: Vec<String>,
     #[serde(default)]
     pub architecture: Option<String>,
@@ -64,12 +69,12 @@ pub enum RiscvReturnType {
     },
 }
 
-impl RiscvReturnType {
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Void => "void",
-            Self::String(s) => s.as_str(),
-            Self::Object { value } => value.as_str(),
+impl From<RiscvReturnType> for String {
+    fn from(val: RiscvReturnType) -> Self {
+        match val {
+            RiscvReturnType::Void => "void".to_string(),
+            RiscvReturnType::String(s) => s,
+            RiscvReturnType::Object { value } => value,
         }
     }
 }
@@ -120,7 +125,9 @@ pub fn parse_riscv_json_str(input: &str) -> Result<Vec<RiscvIntrinsic>, RiscvPar
     }
 }
 
-pub fn parse_riscv_json_file(path: impl AsRef<Path>) -> Result<Vec<RiscvIntrinsic>, RiscvParseError> {
+pub fn parse_riscv_json_file(
+    path: impl AsRef<Path>,
+) -> Result<Vec<RiscvIntrinsic>, RiscvParseError> {
     let file = File::open(path)?;
     let doc: RiscvDocument = serde_json::from_reader(BufReader::new(file))?;
     match doc {
@@ -176,7 +183,7 @@ impl From<Vec<RiscvIntrinsic>> for IrDatabase {
 impl From<RiscvIntrinsic> for Intrinsic {
     fn from(intrinsic: RiscvIntrinsic) -> Self {
         let return_type = TypeRef {
-            c_type: Some(intrinsic.return_type.as_str().trim().to_owned()),
+            c_type: Some(String::from(intrinsic.return_type).trim().to_owned()),
             element_type: None,
             variable: None,
             memory_width: None,
@@ -339,7 +346,10 @@ mod tests {
         assert_eq!(intrinsic.return_type.c_type.as_deref(), Some("vint32m1_t"));
         assert_eq!(intrinsic.parameters.len(), 3);
         assert_eq!(intrinsic.parameters[0].name, "vs2");
-        assert_eq!(intrinsic.parameters[0].c_type.as_deref(), Some("vint32m1_t"));
+        assert_eq!(
+            intrinsic.parameters[0].c_type.as_deref(),
+            Some("vint32m1_t")
+        );
         assert_eq!(intrinsic.headers, vec!["riscv_vector.h".to_owned()]);
         assert_eq!(intrinsic.features, vec!["zve32x".to_owned()]);
         assert_eq!(intrinsic.technology.as_deref(), Some("rvv"));
@@ -451,7 +461,10 @@ mod tests {
         assert_eq!(clz.headers, vec!["riscv_bitmanip.h".to_owned()]);
         assert_eq!(clz.parameters[0].name, "rs1");
         assert_eq!(clz.parameters[0].c_type.as_deref(), Some("uint32_t"));
-        assert_eq!(clz.c_declaration(), "uint32_t __riscv_clz_32(uint32_t rs1);");
+        assert_eq!(
+            clz.c_declaration(),
+            "uint32_t __riscv_clz_32(uint32_t rs1);"
+        );
 
         let aes = &ir.intrinsics[1];
         assert_eq!(aes.name, "__riscv_aes32dsi");
@@ -500,6 +513,8 @@ mod tests {
         assert!(header.contains("#ifndef __RISCV_VECTOR_H_"));
         assert!(header.contains("#define __RISCV_VECTOR_H_"));
         assert!(header.contains("extern \"C\""));
-        assert!(header.contains("vint32m1_t __riscv_vadd_vv_i32m1(vint32m1_t vs2, vint32m1_t vs1, size_t vl);"));
+        assert!(header.contains(
+            "vint32m1_t __riscv_vadd_vv_i32m1(vint32m1_t vs2, vint32m1_t vs1, size_t vl);"
+        ));
     }
 }

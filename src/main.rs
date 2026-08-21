@@ -38,7 +38,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 emit_header = true;
             }
             "--header-filter" | "--header-name" => {
-                header_filter = Some(args.next().ok_or("--header-filter requires a header name")?);
+                header_filter = Some(
+                    args.next()
+                        .ok_or("--header-filter requires a header name")?,
+                );
             }
             "--help" | "-h" => {
                 print_help();
@@ -125,4 +128,3 @@ fn print_help() {
              -h, --help                print this help"
     );
 }
-

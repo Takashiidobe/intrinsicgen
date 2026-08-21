@@ -438,11 +438,10 @@ impl IrDatabase {
         out.push_str("#include <stdint.h>\n#include <stddef.h>\n\n");
 
         for intrinsic in &self.intrinsics {
-            if let Some(filter) = header_filter {
-                if !intrinsic.headers.iter().any(|h| h == filter) {
+            if let Some(filter) = header_filter
+                && !intrinsic.headers.iter().any(|h| h == filter) {
                     continue;
                 }
-            }
             out.push_str(&intrinsic.c_declaration());
             out.push('\n');
         }

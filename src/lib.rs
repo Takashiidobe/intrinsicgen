@@ -33,4 +33,3 @@ pub fn parse_riscv_ir(path: impl AsRef<Path>) -> Result<IrDatabase, RiscvParseEr
 pub fn parse_riscv_ir_str(input: &str) -> Result<IrDatabase, RiscvParseError> {
     parse_riscv_document_str(input).map(IrDatabase::from)
 }
-
